@@ -13,3 +13,8 @@
 ## Установка
 Скопируйте папку `oenesDrift.vst3` в `C:\Program Files\Common Files\VST3\`,
 затем в FL Studio: Options → Manage plugins → Find installed plugins.
+
+## macOS
+GitHub Actions собирает `oenesDrift-0.1.0-macOS.pkg` (Apple Silicon и Intel).
+Установщик не подписан: если macOS его не открывает, зайдите в
+Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть».

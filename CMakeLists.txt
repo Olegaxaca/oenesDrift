@@ -30,3 +30,9 @@ if(DRIFT_UI)
     target_compile_definitions(oenesDrift PRIVATE DRIFT_HAS_UI)
     target_link_libraries(oenesDrift PRIVATE vstgui_support)
 endif()
+if(APPLE)
+    smtg_target_set_bundle(oenesDrift
+        BUNDLE_IDENTIFIER "com.oenes.drift"
+        COMPANY_NAME "oenes"
+    )
+endif()
