@@ -2,6 +2,7 @@
 #include "public.sdk/source/main/pluginfactory.h"
 #include "public.sdk/source/vst/vstsinglecomponenteffect.h"
 #include "pluginterfaces/vst/ivstevents.h"
+#include "pluginterfaces/vst/ivstmidicontrollers.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
 #include "base/source/fstreamer.h"
 
@@ -18,7 +19,10 @@ namespace {
 
 using namespace drift;
 
-class Drift : public SingleComponentEffect
+// Педаль и pitch bend приходят от хоста как скрытые параметры; в пресеты они не входят.
+constexpr ParamID kPedalId = 1000, kBendId = 1001;
+
+class Drift : public SingleComponentEffect, public IMidiMapping
 {
 public:
     static FUnknown* createInstance (void*) { return static_cast<IAudioProcessor*> (new Drift); }
@@ -40,8 +44,30 @@ public:
             parameters.addParameter (name, nullptr, id == kFreeze ? 1 : id == kOscBOct ? 4 : 0, kInfo[id].def,
                                      ParameterInfo::kCanAutomate, id);
         }
+        parameters.addParameter (STR16 ("Sustain Pedal"), nullptr, 1, 0.0, ParameterInfo::kIsHidden, kPedalId);
+        parameters.addParameter (STR16 ("Pitch Bend"), nullptr, 0, 0.5, ParameterInfo::kIsHidden, kBendId);
         return kResultOk;
     }
+
+    tresult PLUGIN_API getMidiControllerAssignment (int32 busIndex, int16 /*channel*/,
+                                                    CtrlNumber controller, ParamID& id) SMTG_OVERRIDE
+    {
+        if (busIndex != 0)
+            return kResultFalse;
+        if (controller == kCtrlSustainOnOff)
+            id = kPedalId;
+        else if (controller == kPitchBend)
+            id = kBendId;
+        else
+            return kResultFalse;
+        return kResultTrue;
+    }
+
+    OBJ_METHODS (Drift, SingleComponentEffect)
+    DEFINE_INTERFACES
+        DEF_INTERFACE (IMidiMapping)
+    END_DEFINE_INTERFACES (SingleComponentEffect)
+    REFCOUNT_METHODS (SingleComponentEffect)
 
     tresult PLUGIN_API setBusArrangements (SpeakerArrangement* inputs, int32 numIns,
                                            SpeakerArrangement* outputs, int32 numOuts) SMTG_OVERRIDE
@@ -59,7 +85,10 @@ public:
     tresult PLUGIN_API setActive (TBool state) SMTG_OVERRIDE
     {
         if (state)
+        {
             engine.prepare (processSetup.sampleRate);
+            pedal = pending = false;
+        }
         return SingleComponentEffect::setActive (state);
     }
 
@@ -78,12 +107,16 @@ public:
     {
         readParameters (data.inputParameterChanges);
         if (data.numOutputs == 0 || data.numSamples <= 0)
+        {
+            applyController (data.inputParameterChanges, kPedalId, 0x7fffffff);
+            applyController (data.inputParameterChanges, kBendId, 0x7fffffff);
             return kResultOk;
+        }
 
         float* left = data.outputs[0].channelBuffers32[0];
         float* right = data.outputs[0].channelBuffers32[1];
 
-        // Ноты применяются точно на своём сэмпле внутри блока.
+        // Ноты, педаль и bend применяются точно на своём сэмпле внутри блока.
         IEventList* events = data.inputEvents;
         const int32 eventCount = events ? events->getEventCount () : 0;
         int32 eventIndex = 0, pos = 0;
@@ -91,11 +124,14 @@ public:
         while (pos < data.numSamples)
         {
             int32 end = data.numSamples;
+            // Педаль раньше нот того же сэмпла.
+            end = std::min (end, applyController (data.inputParameterChanges, kPedalId, pos));
+            end = std::min (end, applyController (data.inputParameterChanges, kBendId, pos));
             while (eventIndex < eventCount)
             {
                 Vst::Event e {};
                 if (events->getEvent (eventIndex, e) != kResultOk) { ++eventIndex; continue; }
-                if (e.sampleOffset > pos) { end = std::min (e.sampleOffset, data.numSamples); break; }
+                if (e.sampleOffset > pos) { end = std::min (e.sampleOffset, end); break; }
                 handleEvent (e);
                 ++eventIndex;
             }
@@ -150,6 +186,43 @@ public:
     }
 
 private:
+    // Применяет точки до pos включительно и возвращает позицию следующей.
+    int32 applyController (IParameterChanges* changes, ParamID wanted, int32 pos)
+    {
+        int32 next = 0x7fffffff;
+        if (!changes)
+            return next;
+        for (int32 i = 0; i < changes->getParameterCount (); ++i)
+        {
+            IParamValueQueue* q = changes->getParameterData (i);
+            if (!q || q->getParameterId () != wanted)
+                continue;
+            for (int32 n = 0; n < q->getPointCount (); ++n)
+            {
+                int32 offset = 0;
+                ParamValue value = 0;
+                if (q->getPoint (n, offset, value) != kResultOk)
+                    continue;
+                if (offset > pos)
+                {
+                    next = std::min (next, offset);
+                    break;
+                }
+                // Повторное применение пройденных точек безопасно: последняя побеждает.
+                if (wanted == kBendId)
+                    engine.setBend (value);
+                else
+                    pending = value >= 0.5;
+            }
+        }
+        if (wanted == kPedalId && pending != pedal)
+        {
+            pedal = pending;
+            engine.setPedal (pedal);
+        }
+        return next;
+    }
+
     void readParameters (IParameterChanges* changes)
     {
         if (!changes)
@@ -178,6 +251,7 @@ private:
     }
 
     Engine engine;
+    bool pedal = false, pending = false;
     std::string preset = "Dusk Field";
 };
 

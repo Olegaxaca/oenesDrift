@@ -44,6 +44,7 @@ public:
     void reset ()
     {
         for (auto& v : voices) v = Voice ();
+        pedalDown = false; bendTarget = 1.0; bendNow = 1.0;
         for (auto& d : delay) std::fill (d.begin (), d.end (), 0.f);
         for (int i = 0; i < 8; ++i) { std::fill (line[i].begin (), line[i].end (), 0.f); linePos[i] = 0; damp[i] = 0; }
         writePos = 0; lfo = 0;
@@ -59,8 +60,9 @@ public:
         {
             if (v.stage == Voice::Off) { t = &v; break; }
             // Сначала забираем затухающие голоса, затем самые старые.
-            if ((v.stage == Voice::Release) != (t->stage == Voice::Release)
-                    ? v.stage == Voice::Release : v.age < t->age)
+            // Затем удерживаемые только педалью.
+            const auto rank = [] (const Voice& x) { return x.stage == Voice::Release ? 2 : x.pedalled ? 1 : 0; };
+            if (rank (v) != rank (*t) ? rank (v) > rank (*t) : v.age < t->age)
                 t = &v;
         }
         const double env = t->env; // без щелчка при захвате голоса
@@ -80,9 +82,29 @@ public:
         for (auto& v : voices)
         {
             const bool match = id != -1 ? v.id == id : (v.pitch == pitch && v.channel == channel);
-            if (match && v.stage != Voice::Off) v.stage = Voice::Release;
+            if (!match || v.stage == Voice::Off) continue;
+            if (pedalDown && v.stage != Voice::Release)
+                v.pedalled = true;
+            else
+                v.stage = Voice::Release;
         }
     }
+
+    // Педаль сустейна: отпущенные ноты звучат, пока она нажата.
+    void setPedal (bool down)
+    {
+        pedalDown = down;
+        if (down) return;
+        for (auto& v : voices)
+            if (v.pedalled)
+            {
+                v.pedalled = false;
+                if (v.stage != Voice::Off) v.stage = Voice::Release;
+            }
+    }
+
+    // Pitch bend: 0..1, середина 0.5, ход 2 полутона в обе стороны.
+    void setBend (double value) { bendTarget = std::pow (2.0, (value - 0.5) * 4.0 / 12.0); }
 
     // Возвращает пиковый уровень блока.
     float render (float* left, float* right, int count)
@@ -97,6 +119,7 @@ public:
 
             const bool control = (tick++ & 15) == 0;
             if (control) update ();
+            bendNow += (bendTarget - bendNow) * bendSmooth;
             lfo += (0.01 + s[kRate] * s[kRate] * 1.5) / sr;
             if (lfo >= 1.0) lfo -= 1.0;
 
@@ -123,14 +146,14 @@ public:
                 double vl = 0, vr = 0;
                 for (int o = 0; o < 3; ++o)
                 {
-                    const double inc = v.inc * ratio[o];
+                    const double inc = v.inc * ratio[o] * bendNow;
                     const double x = oscillator (v.phase[o], inc);
                     v.phase[o] += inc;
                     if (v.phase[o] >= 1.0) v.phase[o] -= 1.0;
                     vl += x * panL[o];
                     vr += x * panR[o];
                 }
-                const double incB = v.inc * ratioB;
+                const double incB = v.inc * ratioB * bendNow;
                 if (incB < 0.45)
                 {
                     const double b = oscillator (v.phaseB, incB) * s[kOscBLevel] * 1.3;
@@ -170,6 +193,7 @@ private:
         enum Stage { Off, Attack, Hold, Release };
         Stage stage = Off;
         int id = -1, pitch = 0, channel = 0;
+        bool pedalled = false;
         uint64_t age = 0;
         double inc = 0, env = 0, velocity = 0;
         double phase[3] = {};
@@ -197,6 +221,7 @@ private:
         ratioB = std::pow (2.0, octave);
         filterDecay = 1.0 - std::exp (-4.6 / ((0.05 + s[kPluckTime] * s[kPluckTime] * 8.0) * sr));
         limitRelease = 1.0 - std::exp (-1.0 / (0.25 * sr));
+        bendSmooth = 1.0 - std::exp (-1.0 / (0.005 * sr));
 
         attack = 1.0 / ((0.005 + s[kAttack] * s[kAttack] * 20.0) * sr);
         decay = 1.0 - std::exp (-4.6 / ((0.05 + s[kDecay] * s[kDecay] * 20.0) * sr));
@@ -333,6 +358,8 @@ private:
     double ratio[3] = {1, 1, 1}, panL[3] = {}, panR[3] = {};
     double baseCutoff = 1000, resonance = 2, ratioB = 2, filterDecay = 0, attack = 0, decay = 0, release = 0;
     double shiftPhase = 0, shimmerLp = 0, limit = 1, limitRelease = 0;
+    double bendTarget = 1, bendNow = 1, bendSmooth = 1;
+    bool pedalDown = false;
     std::vector<float> shift;
     size_t shiftPos = 0;
     uint32_t rng = 0x1234567;
