@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(oenesDrift VERSION 0.4.1 LANGUAGES C CXX)
+project(oenesDrift VERSION 0.1.0 LANGUAGES C CXX)
 
 set(vst3sdk_SOURCE_DIR "" CACHE PATH "Path to the VST3 SDK")
 if(NOT vst3sdk_SOURCE_DIR)

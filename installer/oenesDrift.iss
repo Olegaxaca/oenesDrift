@@ -2,7 +2,7 @@
 [Setup]
 AppId={{B7E4C1A9-2F63-4D58-9A0E-6C1D8F35B274}
 AppName=oenes Drift
-AppVersion=0.4.1 beta
+AppVersion=0.1.0
 AppPublisher=oenes
 DefaultDirName={autopf}\oenes Drift
 DisableDirPage=yes
@@ -11,7 +11,7 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist
-OutputBaseFilename=oenesDrift-0.4.1-beta-Setup
+OutputBaseFilename=oenesDrift-0.1.0-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
