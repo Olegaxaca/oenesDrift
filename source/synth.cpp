@@ -6,7 +6,7 @@
 #include "base/source/fstreamer.h"
 
 #include "dsp.h"
-#include "presets.h"
+#include "userpresets.h"
 #ifdef DRIFT_HAS_UI
 #include "editor.h"
 #endif
@@ -122,7 +122,17 @@ public:
         }
         int32 saved = 0;
         if (s.readInt32 (saved) && saved >= 0 && saved < static_cast<int32> (presets ().size ()))
-            preset = saved;
+        {
+            preset = presets ()[saved].name;
+            // Имя своего пресета (в проектах до его появления этого поля нет).
+            int32 length = 0;
+            if (s.readInt32 (length) && length > 0 && length <= 1024)
+            {
+                std::string name (static_cast<size_t> (length), '\0');
+                if (s.readRaw (&name[0], length) == length)
+                    preset = name;
+            }
+        }
         return kResultOk;
     }
 
@@ -133,7 +143,9 @@ public:
         IBStreamer s (state, kLittleEndian);
         for (double v : engine.p)
             s.writeDouble (v);
-        s.writeInt32 (preset);
+        s.writeInt32 (std::max (0, factoryIndex (preset)));
+        s.writeInt32 (static_cast<int32> (preset.size ()));
+        s.writeRaw (preset.data (), static_cast<int32> (preset.size ()));
         return kResultOk;
     }
 
@@ -166,7 +178,7 @@ private:
     }
 
     Engine engine;
-    int preset = 0;
+    std::string preset = "Dusk Field";
 };
 
 } // namespace

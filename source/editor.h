@@ -1,9 +1,10 @@
 // Окно плагина oenes Drift: один VSTGUI-вид, который сам рисует всё содержимое.
 #pragma once
-#include "presets.h"
+#include "userpresets.h"
 #include "public.sdk/source/vst/vstguieditor.h"
 
 #include <cstdio>
+#include <memory>
 
 namespace drift {
 
@@ -19,7 +20,7 @@ const CColor kBack (20, 26, 36), kPanel (30, 38, 51), kWavePanel (25, 32, 44), k
 class DriftView : public CView
 {
 public:
-    DriftView (const CRect& size, EditController* controller, int& preset)
+    DriftView (const CRect& size, EditController* controller, std::string& preset)
     : CView (size), controller (controller), preset (preset)
     {
         layout ();
@@ -38,6 +39,7 @@ public:
 
     ~DriftView () override
     {
+        *alive = false;
         timer->stop ();
         finishDrag ();
     }
@@ -50,8 +52,10 @@ public:
         text (c, "oenes drift", CRect (24, 20, 224, 64), fontLarge, kText, kLeftText);
         box (c, CRect (336, 20, 624, 64), 22, kPanel);
         text (c, "<", CRect (336, 20, 380, 64), fontLarge, kText);
-        text (c, presets ()[preset].name, CRect (380, 20, 580, 64), fontMedium, kText);
+        text (c, preset.c_str (), CRect (380, 20, 580, 64), fontMedium, kText);
         text (c, ">", CRect (580, 20, 624, 64), fontLarge, kText);
+
+        drawSaveButton (c);
 
         text (c, "Volume", CRect (724, 32, 774, 52), fontSmall, kDim, kLeftText);
         const CCoord vx = 780 + 156 * value (kVolume);
@@ -89,12 +93,12 @@ public:
             return;
         event.consumed = true;
         const CPoint p = event.mousePosition;
-        const int count = static_cast<int> (presets ().size ());
-
         if (CRect (336, 20, 380, 64).pointInside (p))
-            load ((preset + count - 1) % count);
+            step (-1);
         else if (CRect (580, 20, 624, 64).pointInside (p))
-            load ((preset + 1) % count);
+            step (1);
+        else if (saveRect ().pointInside (p))
+            save ();
         else if (freezeRect ().pointInside (p))
             setOnce (kFreeze, value (kFreeze) >= 0.5 ? 0.0 : 1.0);
         else
@@ -104,7 +108,9 @@ public:
                 return;
             if (event.clickCount == 2)
             {
-                setOnce (id, id == kVolume ? kInfo[id].def : presetValue (preset, id));
+                double values[kNumParams];
+                readPreset (preset, values);
+                setOnce (id, id == kVolume ? kInfo[id].def : values[id]);
                 return;
             }
             dragged = id;
@@ -217,13 +223,91 @@ private:
         invalid ();
     }
 
-    void load (int index)
+    // Стрелки: следующий или предыдущий пресет по кругу.
+    void step (int direction)
     {
-        preset = index;
-        // Громкость пресеты не трогают.
+        const auto names = allPresetNames ();
+        const int count = static_cast<int> (names.size ());
+        const auto found = std::find (names.begin (), names.end (), preset);
+        const int current = found == names.end () ? 0 : static_cast<int> (found - names.begin ());
+        load (names[(current + direction + count) % count]);
+    }
+
+    void load (const std::string& name)
+    {
+        double values[kNumParams];
+        if (!readPreset (name, values))
+            return;
+        preset = name;
+        // Громкость пресеты не трогают, Freeze выключается.
         for (int id = 0; id < kNumParams; ++id)
             if (id != kVolume)
-                setOnce (id, presetValue (index, id));
+                setOnce (id, values[id]);
+    }
+
+    // Открывает системное окно "Сохранить как" в папке своих пресетов.
+    void save ()
+    {
+        makePresetFolder ();
+        auto selector = CNewFileSelector::create (getFrame (), CNewFileSelector::kSelectSaveFile);
+        if (!selector)
+            return;
+        const CFileExtension type ("oenes Drift preset", "drift");
+        selector->setTitle ("Save preset");
+        selector->setInitialDirectory (presetFolder ().c_str ());
+        selector->setDefaultSaveName (factoryIndex (preset) >= 0 ? "My Preset" : preset.c_str ());
+        selector->addFileExtension (type);
+        selector->setDefaultExtension (type);
+        // Окно плагина могут закрыть, пока открыт диалог.
+        const std::shared_ptr<bool> stillAlive = alive;
+        selector->run ([this, stillAlive] (CNewFileSelector* result) {
+            if (*stillAlive && result->getNumSelectedFiles () > 0)
+                if (const char* path = result->getSelectedFile (0))
+                    store (path);
+        });
+        selector->forget ();
+    }
+
+    void store (std::string path)
+    {
+        std::string name = presetNameFromPath (path);
+        if (name.empty ())
+            return;
+        // Имя заводского пресета занимать нельзя.
+        if (factoryIndex (name) >= 0)
+            name += " 2";
+        double values[kNumParams];
+        for (int id = 0; id < kNumParams; ++id)
+            values[id] = value (id);
+        // Файл всегда попадает в папку пресетов, иначе его не будет в списке.
+        const bool saved = makePresetFolder () && writePreset (presetFolder () + "/" + name + kPresetExt, values);
+        const size_t slash = path.find_last_of ("/\\");
+        if (slash != std::string::npos && presetNameFromPath (path) == name)
+        {
+            const std::string ext = kPresetExt;
+            if (path.size () < ext.size () || path.compare (path.size () - ext.size (), ext.size (), ext) != 0)
+                path += ext;
+            writePreset (path, values);
+        }
+        if (saved)
+            preset = name;
+        invalid ();
+    }
+
+    static CRect saveRect () { return CRect (636, 20, 680, 64); }
+
+    // Значок: стрелка вниз в лоток.
+    void drawSaveButton (CDrawContext* c)
+    {
+        box (c, saveRect (), 22, kPanel);
+        c->setFrameColor (kAccent);
+        c->setLineWidth (2);
+        c->drawLine (CPoint (658, 31), CPoint (658, 46));
+        c->drawLine (CPoint (652, 40), CPoint (658, 46));
+        c->drawLine (CPoint (664, 40), CPoint (658, 46));
+        c->drawLine (CPoint (649, 47), CPoint (649, 52));
+        c->drawLine (CPoint (649, 52), CPoint (667, 52));
+        c->drawLine (CPoint (667, 52), CPoint (667, 47));
     }
 
     void finishDrag ()
@@ -322,7 +406,8 @@ private:
     }
 
     EditController* controller;
-    int& preset;
+    std::string& preset;
+    std::shared_ptr<bool> alive = std::make_shared<bool> (true);
     std::vector<Knob> knobs;
     std::vector<Block> blocks;
     SharedPointer<CFontDesc> fontSmall, fontMedium, fontLarge;
@@ -335,7 +420,7 @@ private:
 class DriftEditor : public Steinberg::Vst::VSTGUIEditor
 {
 public:
-    DriftEditor (EditController* controller, int& preset) : VSTGUIEditor (controller), preset (preset)
+    DriftEditor (EditController* controller, std::string& preset) : VSTGUIEditor (controller), preset (preset)
     {
         Steinberg::ViewRect size (0, 0, kWindowW, kWindowH);
         setRect (size);
@@ -365,7 +450,7 @@ public:
     }
 
 private:
-    int& preset;
+    std::string& preset;
 };
 
 } // namespace drift
