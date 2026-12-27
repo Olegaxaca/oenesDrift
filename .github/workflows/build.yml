@@ -1,0 +1,17 @@
+name: build-windows
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get VST3 SDK
+        run: git clone --depth 1 --branch v3.8.1_build_84 --recurse-submodules --shallow-submodules https://github.com/steinbergmedia/vst3sdk.git ../vst3sdk
+      - name: Configure
+        run: cmake -S . -B build -A x64 -Dvst3sdk_SOURCE_DIR="$((Resolve-Path ../vst3sdk).Path -replace '\\','/')" -DSMTG_CREATE_PLUGIN_LINK=OFF
+      - name: Build
+        run: cmake --build build --config Release --target oenesDrift
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oenesDrift-windows
+          path: build/VST3/Release/
