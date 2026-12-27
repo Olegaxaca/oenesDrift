@@ -64,6 +64,12 @@ public:
         const bool frozen = value (kFreeze) >= 0.5;
         const CRect f = freezeRect ();
         box (c, f, 22, frozen ? kAccent : kBack);
+        if (auto path = owned (c->createRoundRectGraphicsPath (f, 22)))
+        {
+            c->setFrameColor (kAccent);
+            c->setLineWidth (1);
+            c->drawGraphicsPath (path, CDrawContext::kPathStroked);
+        }
         text (c, "Freeze", f, fontMedium, frozen ? kBack : kAccent);
 
         for (const auto& b : blocks)
