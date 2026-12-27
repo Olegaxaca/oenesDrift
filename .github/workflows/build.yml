@@ -15,3 +15,13 @@ jobs:
         with:
           name: oenesDrift-windows
           path: build/VST3/Release/
+      - name: Build installer
+        run: |
+          choco install innosetup -y --no-progress
+          $iscc = Get-ChildItem "C:\Program Files*\Inno Setup*\ISCC.exe" | Select-Object -First 1
+          & $iscc.FullName installer\oenesDrift.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: oenesDrift-installer
+          path: dist/*.exe

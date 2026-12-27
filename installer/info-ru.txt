@@ -1,0 +1,7 @@
+﻿Это бета-версия синтезатора oenes Drift (VST3, Windows 64-bit).
+
+Перед установкой закройте DAW. Во время тестирования сохраняйте проекты почаще.
+
+Плагин будет установлен в C:\Program Files\Common Files\VST3.
+После установки запустите в DAW поиск плагинов.
+В FL Studio: Options > Manage plugins > Find installed plugins.

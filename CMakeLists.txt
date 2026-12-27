@@ -15,6 +15,8 @@ endif()
 set(SMTG_ENABLE_VSTGUI_SUPPORT ${DRIFT_UI} CACHE BOOL "" FORCE)
 set(SMTG_ENABLE_VST3_PLUGIN_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SMTG_ENABLE_VST3_HOSTING_EXAMPLES OFF CACHE BOOL "" FORCE)
+# Рантайм C++ внутри плагина: у тестеров не понадобится Visual C++ Redistributable.
+set(SMTG_USE_STATIC_CRT ON CACHE BOOL "" FORCE)
 add_subdirectory(${vst3sdk_SOURCE_DIR} ${PROJECT_BINARY_DIR}/vst3sdk)
 smtg_enable_vst3_sdk()
 
