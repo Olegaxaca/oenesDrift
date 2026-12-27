@@ -49,7 +49,7 @@ jobs:
           lipo -info root/oenesDrift.vst3/Contents/MacOS/oenesDrift
           pkgbuild --analyze --root root components.plist
           plutil -replace 0.BundleIsRelocatable -bool NO components.plist
-          pkgbuild --root root --component-plist components.plist --identifier com.oenes.drift.pkg --version 0.1.0 --install-location /Library/Audio/Plug-Ins/VST3 dist/oenesDrift-0.1.0-macOS.pkg
+          pkgbuild --root root --component-plist components.plist --identifier com.oenes.drift.pkg --version 0.1.1 --install-location /Library/Audio/Plug-Ins/VST3 dist/oenesDrift-0.1.1-macOS.pkg
       - uses: actions/upload-artifact@v7
         with:
           name: oenesDrift-macos-installer

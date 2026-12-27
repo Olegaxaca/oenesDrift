@@ -260,5 +260,5 @@ private:
 BEGIN_FACTORY_DEF ("oenes", "", "")
     DEF_CLASS2 (INLINE_UID (0x3D9F21B7, 0x5C0E4A8B, 0x91D4E6F2, 0x08A7C35D),
                 PClassInfo::kManyInstances, kVstAudioEffectClass, "oenes Drift", 0,
-                PlugType::kInstrumentSynth, "0.1.0", kVstVersionString, Drift::createInstance)
+                PlugType::kInstrumentSynth, "0.1.1", kVstVersionString, Drift::createInstance)
 END_FACTORY
